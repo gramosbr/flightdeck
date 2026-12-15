@@ -70,7 +70,7 @@
       "talk eng-403": "w9:p4"
     },
     "home/.cache/flightdeck/prompts/review-api-4-<R>.prompt": "/code-review 4",
-    "home/.cache/flightdeck/prompts/review-api-4-<R>.sh": "# An agent on a prompt read from a file: nothing of it is typed into a shell.\nP=<BOX>/home/.cache/flightdeck/prompts/review-api-4-<R>.prompt\nexec env FLIGHTDECK_REVIEW_PR=https://github.com/acme/api/pull/4 FLIGHTDECK_REVIEW_BRANCH=me/eng-401-login claude ''\"$(cat \"$P\")\"''\n"
+    "home/.cache/flightdeck/prompts/review-api-4-<R>.sh": "# An agent on a prompt read from a file: nothing of it is typed into a shell.\nP=<BOX>/home/.cache/flightdeck/prompts/review-api-4-<R>.prompt\nexec env FLIGHTDECK_REVIEW_PR=https://github.com/acme/api/pull/4 FLIGHTDECK_REVIEW_BRANCH=me/eng-401-login claude ''\"$(cat \"$P\")\"'' --model opus\n"
   },
   "note": "started \"review api#4\" in the actions space",
   "pending": {},
