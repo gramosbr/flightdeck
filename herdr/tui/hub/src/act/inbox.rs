@@ -60,6 +60,8 @@ pub(crate) struct Launch {
     pub session: Option<(String, bool)>,
     /// `NAME=value` words put before the command.
     pub env: Vec<String>,
+    /// The model a fresh start runs on; None for the agent's default.
+    pub model: Option<&'static str>,
 }
 
 /// The word an agent's argv holds where its prompt goes; the script reads the prompt there from its file.
@@ -68,28 +70,30 @@ const PROMPT_MARK: &str = "FLIGHTDECK_PROMPT_FILE";
 impl Launch {
     /// The default agent, fresh.
     pub fn new() -> Launch {
-        Launch { agent: agent::default(), session: None, env: Vec::new() }
+        Launch { agent: agent::default(), session: None, env: Vec::new(), model: None }
     }
 
     /// A new branch of the agent's session.
     pub fn fork(agent: Agent, session: &str) -> Launch {
-        Launch { agent, session: Some((session.to_string(), false)), env: Vec::new() }
+        Launch { agent, session: Some((session.to_string(), false)), env: Vec::new(), model: None }
     }
 
     /// The agent's session carried on.
     pub fn resume(agent: Agent, session: &str) -> Launch {
-        Launch { agent, session: Some((session.to_string(), true)), env: Vec::new() }
+        Launch { agent, session: Some((session.to_string(), true)), env: Vec::new(), model: None }
     }
 
-    /// The shell line that starts it for `label`; an agent that cannot fork or resume starts fresh on the prompt.
+    /// A fresh start on `model` when the agent takes it, else on the agent's default.
+    pub fn on_model(mut self, model: &'static str) -> Launch {
+        self.model = (!self.agent.model.is_empty() && self.agent.takes_model(model)).then_some(model);
+        self
+    }
+
+    /// The shell line that starts it for `label`, a fresh start on `model` when one is set: `sh <script>` once there is
+    /// a prompt, which goes in a file (`prompts_dir`); an error when it cannot be written, never the prompt typed
+    /// instead. An agent that cannot fork or resume starts fresh on the prompt.
     pub fn line(&self, label: &str, prompt: &str) -> Result<String, String> {
-        self.line_with(label, prompt, None)
-    }
-
-    /// The shell line, a fresh start on this model when one is given: `sh <script>` once there is a prompt, which goes
-    /// in a file (`prompts_dir`); an error when it cannot be written, never the prompt typed instead.
-    pub fn line_with(&self, label: &str, prompt: &str, model: Option<&str>) -> Result<String, String> {
-        let a = &self.agent;
+        let (a, model) = (&self.agent, self.model);
         let marked = (!prompt.is_empty()).then_some(PROMPT_MARK);
         let argv = match &self.session {
             Some((session, true)) => a.resume_with(session, marked),
@@ -360,6 +364,9 @@ fn on_branch(ctx: &mut Ctx, pr: &Value, label: &str, words: &Handover, hand_over
     Ok(())
 }
 
+/// The model a PR review starts on, when its agent takes it.
+const REVIEW_MODEL: &str = "opus";
+
 pub fn review(ctx: &mut Ctx, args: &[Value]) -> Res {
     let pr = arg(args, 0)?;
     let (repo, number) = (s(pr, "repo")?, s(pr, "number")?);
@@ -367,7 +374,8 @@ pub fn review(ctx: &mut Ctx, args: &[Value]) -> Res {
     let target = if is_dir(&format!("{}/{repo}", ctx.repos())) { number.clone() } else { url.clone() };
     let dir = repo_dir(ctx, &repo);
     // The session reviews this PR, not whatever branch the checkout it runs in has: its links and facts follow the PR.
-    let mut launch = Launch::new();
+    // A review is worth the most careful model.
+    let mut launch = Launch::new().on_model(REVIEW_MODEL);
     launch.env.push(format!("FLIGHTDECK_REVIEW_PR={url}"));
     if let Some(branch) = get(pr, "branch").as_str().filter(|b| !b.is_empty()) {
         launch.env.push(format!("FLIGHTDECK_REVIEW_BRANCH={branch}"));
@@ -1140,6 +1148,13 @@ mod tests {
 
     fn pr() -> Value {
         serde_json::from_str(PR).unwrap()
+    }
+
+    #[test]
+    fn a_launch_runs_on_a_model_only_its_agent_takes() {
+        let on = |id: &str| Launch { agent: agent::get(id).unwrap(), session: None, env: Vec::new(), model: None }.on_model(REVIEW_MODEL).model;
+        assert_eq!(on("claude"), Some("opus"));
+        assert_eq!(on("codex"), None, "another agent's model is not passed on: it starts on its own default");
     }
 
     #[test]
